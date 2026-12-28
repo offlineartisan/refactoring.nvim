@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.refactoring_base.crate.given use scopes_overlap_count_base-given, smaller_containing_scope_base-given
+from Rattle.refactoring_base.specs use count_overlaps_range, scan_smaller_range
+from RattleGenerated.Prelude use length, ◌≡◌
+
+abbrev pub smaller_containing_scope_base {𝓁} : smaller_containing_scope_base-given {𝓁, _}
+smaller_containing_scope_base = record {
+  loop-i = λ now.
+    (now.i ≤ length now.s_start.now)
+    × (now.best ≤ length now.s_start.now)
+    × (now.best ≡ scan_smaller_range
+        now.s_start.now now.s_end.now now.s_len.now (length now.s_start.now)
+        now.q_start now.q_end 0 now.i);
+  loop-i-measure = λ now. length now.s_start - now.i;
+}
+
+abbrev pub scopes_overlap_count_base {𝓁} : scopes_overlap_count_base-given {𝓁, _}
+scopes_overlap_count_base = record {
+  loop-i = λ now.
+    (now.i ≤ length now.s_start.now)
+    × (now.count ≤ now.i)
+    × (now.count ≡ count_overlaps_range
+        now.s_start.now now.s_end.now now.q_start now.q_end 0 now.i);
+  loop-i-measure = λ now. length now.s_start - now.i;
+}

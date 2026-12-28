@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: MIT
+-- Regime A specifications for interval-indexed scope lookup (`refactoring.nvim`).
+-- Reuses `SortedU32` from `dsp_core.specs.SortSearch` without duplicating it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.SortSearch use SortedU32
+from RattleGenerated.Prelude use Bool, List, cond, eqb, false, leb, length, ltb, true, ◌&&◌, ◌≡◌
+from native.List use get_or
+
+-- Prefix-maximum invariant for `prefix_max_end[i] = max_{k <= i} s_end[k]`.
+abbrev pub IsPrefixMaxEnd : List ℕ → List ℕ → Type 0
+IsPrefixMaxEnd ends pmax =
+    (length pmax ≡ length ends)
+    × ((i : ℕ) → i < length ends → get_or ends i 0 ≤ get_or pmax i 0)
+    × SortedU32 pmax
+
+-- Closed interval containment: `[s, e]` contains `[qs, qe]`.
+abbrev pub contains_interval : ℕ → ℕ → ℕ → ℕ → Bool
+contains_interval s e qs qe = leb s qs && leb qe e
+
+-- Strict `<` tie-breaking on scope byte length (earlier index wins ties).
+-- Sentinel `n` represents "no containing scope found yet".
+abbrev pub better_scope : List ℕ → ℕ → ℕ → ℕ → ℕ
+better_scope lens n acc i =
+    cond (eqb acc n) i
+      (cond (ltb (get_or lens i 0) (get_or lens acc 0)) i acc)
+
+-- Smallest containing scope index in `[lo, lo + count)`, or `n` if none.
+abbrev pub scan_smaller_range : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+scan_smaller_range starts ends lens n qs qe lo zero = n
+scan_smaller_range starts ends lens n qs qe lo (suc count) =
+    let i = lo + count in
+    let prev = scan_smaller_range starts ends lens n qs qe lo count in
+    cond (contains_interval (get_or starts i 0) (get_or ends i 0) qs qe)
+      (better_scope lens n prev i)
+      prev
+
+-- Closed interval overlap: `[s, e]` overlaps `[qs, qe]`.
+abbrev pub overlaps_interval : ℕ → ℕ → ℕ → ℕ → Bool
+overlaps_interval s e qs qe = leb s qe && leb qs e
+
+-- Number of overlapping intervals in `[lo, lo + count)`.
+abbrev pub count_overlaps_range : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+count_overlaps_range starts ends qs qe lo zero = 0
+count_overlaps_range starts ends qs qe lo (suc count) =
+    let i = lo + count in
+    count_overlaps_range starts ends qs qe lo count
+      + cond (overlaps_interval (get_or starts i 0) (get_or ends i 0) qs qe) 1 0

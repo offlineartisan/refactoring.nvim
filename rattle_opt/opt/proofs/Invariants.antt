@@ -1,0 +1,65 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.refactoring_base.specs use count_overlaps_range, scan_smaller_range
+from Rattle.refactoring_opt.crate.given use
+    build_prefix_max_end-given, lower_bound-given, scopes_overlap_count_opt-given,
+    smaller_containing_scope_opt-given, upper_bound-given
+from RattleGenerated.Prelude use length, ◌≡◌
+from native.List use get_or
+
+abbrev pub build_prefix_max_end {𝓁} : build_prefix_max_end-given {𝓁, _}
+build_prefix_max_end = record {
+  loop-i = λ now.
+    (1 ≤ now.i)
+    × (now.i ≤ length now.s_end.now)
+    × (length now.prefix_max_end.old ≡ length now.s_end.now)
+    × (now.cur ≡ get_or now.prefix_max_end.old (now.i - 1) 0)
+    × ((k : ℕ) → k < now.i → get_or now.s_end.now k 0 ≤ get_or now.prefix_max_end.old k 0)
+    × ((a b : ℕ) → a < b → b < now.i → get_or now.prefix_max_end.old a 0 ≤ get_or now.prefix_max_end.old b 0);
+  loop-i-measure = λ now. length now.s_end - now.i;
+}
+
+abbrev pub lower_bound {𝓁} : lower_bound-given {𝓁, _}
+lower_bound = record {
+  loop-lo = λ now.
+    (now.lo ≤ now.hi)
+    × (now.hi ≤ length now.xs.now)
+    × ((j : ℕ) → j < now.lo → get_or now.xs.now j 0 < now.target)
+    × ((j : ℕ) → now.hi ≤ j → j < length now.xs.now → now.target ≤ get_or now.xs.now j 0);
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub upper_bound {𝓁} : upper_bound-given {𝓁, _}
+upper_bound = record {
+  loop-lo = λ now.
+    (now.lo ≤ now.hi)
+    × (now.hi ≤ length now.xs.now)
+    × ((j : ℕ) → j < now.lo → get_or now.xs.now j 0 ≤ now.target)
+    × ((j : ℕ) → now.hi ≤ j → j < length now.xs.now → now.target < get_or now.xs.now j 0);
+  loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub smaller_containing_scope_opt {𝓁} : smaller_containing_scope_opt-given {𝓁, _}
+smaller_containing_scope_opt = record {
+  loop-i = λ now.
+    (now.lo ≤ now.i)
+    × (now.i ≤ now.hi)
+    × (now.best ≤ length now.s_start.now)
+    × (now.best ≡ scan_smaller_range
+        now.s_start.now now.s_end.now now.s_len.now (length now.s_start.now)
+        now.q_start now.q_end now.lo (now.i - now.lo));
+  loop-i-measure = λ now. now.hi - now.i;
+}
+
+abbrev pub scopes_overlap_count_opt {𝓁} : scopes_overlap_count_opt-given {𝓁, _}
+scopes_overlap_count_opt = record {
+  loop-i = λ now.
+    (now.lo ≤ now.i)
+    × (now.i ≤ now.hi)
+    × (now.count ≤ now.i - now.lo)
+    × (now.count ≡ count_overlaps_range
+        now.s_start.now now.s_end.now now.q_start now.q_end now.lo (now.i - now.lo));
+  loop-i-measure = λ now. now.hi - now.i;
+}

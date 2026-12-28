@@ -1,0 +1,94 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for verified `refactoring.nvim` interval-index scope lookup kernels.
+
+ghost { from Rattle.dsp_core.specs.SortSearch use SortedU32 };
+ghost { from Rattle.refactoring_base.specs use IsPrefixMaxEnd, count_overlaps_range, scan_smaller_range };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refactoring_rattle_build_prefix_max_end(
+    s_end: &[u64],
+    prefix_max_end: &mut [u64],
+)
+    requires same_len { length prefix_max_end.old ≡ length s_end.now }
+    ensures valid { IsPrefixMaxEnd s_end.now prefix_max_end.new }
+{
+    refactoring_opt::build_prefix_max_end(s_end, prefix_max_end);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refactoring_rattle_smaller_containing_scope_base(
+    s_start: &[u64],
+    s_end: &[u64],
+    s_len: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires len_len { length s_len.now ≡ length s_start.now }
+    ensures exact {
+        result ≡ scan_smaller_range
+            s_start.now s_end.now s_len.now (length s_start.now) q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    refactoring_base::smaller_containing_scope_base(s_start, s_end, s_len, q_start, q_end)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refactoring_rattle_smaller_containing_scope_opt(
+    s_start: &[u64],
+    s_end: &[u64],
+    s_len: &[u64],
+    prefix_max_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires len_len { length s_len.now ≡ length s_start.now }
+    requires sorted { SortedU32 s_start.now }
+    requires pmax { IsPrefixMaxEnd s_end.now prefix_max_end.now }
+    ensures exact {
+        result ≡ scan_smaller_range
+            s_start.now s_end.now s_len.now (length s_start.now) q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    refactoring_opt::smaller_containing_scope_opt(s_start, s_end, s_len, prefix_max_end, q_start, q_end)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refactoring_rattle_scopes_overlap_count_base(
+    s_start: &[u64],
+    s_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    ensures exact {
+        result ≡ count_overlaps_range s_start.now s_end.now q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    refactoring_base::scopes_overlap_count_base(s_start, s_end, q_start, q_end)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn refactoring_rattle_scopes_overlap_count_opt(
+    s_start: &[u64],
+    s_end: &[u64],
+    prefix_max_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires sorted { SortedU32 s_start.now }
+    requires pmax { IsPrefixMaxEnd s_end.now prefix_max_end.now }
+    ensures exact {
+        result ≡ count_overlaps_range s_start.now s_end.now q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    refactoring_opt::scopes_overlap_count_opt(s_start, s_end, prefix_max_end, q_start, q_end)
+}

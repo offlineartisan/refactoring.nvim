@@ -1,0 +1,201 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Indexed binary-search-pruned scope lookup kernels (`refactoring_opt`).
+//!
+//! Proves exact equivalence (including tie-breaking) to `refactoring_base`
+//! using sorted `s_start` and augmented `prefix_max_end`.
+
+ghost { from Rattle.dsp_core.specs.SortSearch use SortedU32 };
+ghost { from Rattle.refactoring_base.specs use IsPrefixMaxEnd, contains_interval, count_overlaps_range, overlaps_interval, scan_smaller_range };
+ghost { from native.List use get_or };
+
+#[total]
+pub fn build_prefix_max_end(s_end: &[u64], prefix_max_end: &mut [u64])
+    requires same_len { length prefix_max_end.old ≡ length s_end.now }
+    ensures valid { IsPrefixMaxEnd s_end.now prefix_max_end.new }
+{
+    let n = s_end.len();
+    if n == 0 {
+        return;
+    }
+    let mut cur = s_end[0];
+    prefix_max_end[0] = cur;
+    let mut i: usize = 1;
+    while i < n {
+        let v = s_end[i];
+        if v > cur {
+            cur = v;
+        }
+        prefix_max_end[i] = cur;
+        i += 1;
+    }
+}
+
+#[total]
+pub fn lower_bound(xs: &[u64], target: u64) -> usize
+    requires sorted { SortedU32 xs.now }
+    ensures bound { result ≤ length xs.now }
+    ensures below { (j : ℕ) → j < result → get_or xs.now j 0 < target }
+    ensures above { (j : ℕ) → result ≤ j → j < length xs.now → target ≤ get_or xs.now j 0 }
+{
+    let mut lo: usize = 0;
+    let mut hi: usize = xs.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] < target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+#[total]
+pub fn upper_bound(xs: &[u64], target: u64) -> usize
+    requires sorted { SortedU32 xs.now }
+    ensures bound { result ≤ length xs.now }
+    ensures below { (j : ℕ) → j < result → get_or xs.now j 0 ≤ target }
+    ensures above { (j : ℕ) → result ≤ j → j < length xs.now → target < get_or xs.now j 0 }
+{
+    let mut lo: usize = 0;
+    let mut hi: usize = xs.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] <= target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+#[total]
+pub fn smaller_containing_scope_opt(
+    s_start: &[u64],
+    s_end: &[u64],
+    s_len: &[u64],
+    prefix_max_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires len_len { length s_len.now ≡ length s_start.now }
+    requires sorted { SortedU32 s_start.now }
+    requires pmax { IsPrefixMaxEnd s_end.now prefix_max_end.now }
+    ensures exact {
+        result ≡ scan_smaller_range
+            s_start.now s_end.now s_len.now (length s_start.now) q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    let n = s_start.len();
+    let lo = lower_bound(prefix_max_end, q_end);
+    let hi = upper_bound(s_start, q_start);
+    if lo >= hi {
+        return n;
+    }
+    let mut best = n;
+    let mut i = lo;
+    while i < hi {
+        if s_start[i] <= q_start && q_end <= s_end[i] {
+            if best == n {
+                best = i;
+            } else if s_len[i] < s_len[best] {
+                best = i;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+#[total]
+pub fn scopes_overlap_window_opt(
+    s_start: &[u64],
+    s_end: &[u64],
+    prefix_max_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> (usize, usize)
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires sorted { SortedU32 s_start.now }
+    requires pmax { IsPrefixMaxEnd s_end.now prefix_max_end.now }
+    ensures lo_bound { result.0 ≤ length s_start.now }
+    ensures hi_bound { result.1 ≤ length s_start.now }
+    ensures skip_lo {
+        (j : ℕ) → j < result.0
+        → overlaps_interval (get_or s_start.now j 0) (get_or s_end.now j 0) q_start q_end ≡ false
+    }
+    ensures skip_hi {
+        (j : ℕ) → result.1 ≤ j → j < length s_start.now
+        → overlaps_interval (get_or s_start.now j 0) (get_or s_end.now j 0) q_start q_end ≡ false
+    }
+{
+    let lo = lower_bound(prefix_max_end, q_start);
+    let hi = upper_bound(s_start, q_end);
+    (lo, hi)
+}
+
+#[total]
+pub fn scopes_overlap_count_opt(
+    s_start: &[u64],
+    s_end: &[u64],
+    prefix_max_end: &[u64],
+    q_start: u64,
+    q_end: u64,
+) -> usize
+    requires len_end { length s_end.now ≡ length s_start.now }
+    requires sorted { SortedU32 s_start.now }
+    requires pmax { IsPrefixMaxEnd s_end.now prefix_max_end.now }
+    ensures exact {
+        result ≡ count_overlaps_range s_start.now s_end.now q_start q_end 0 (length s_start.now)
+    }
+    ensures bound { result ≤ length s_start.now }
+{
+    let (lo, hi) = scopes_overlap_window_opt(s_start, s_end, prefix_max_end, q_start, q_end);
+    if lo >= hi {
+        return 0;
+    }
+    let mut count: usize = 0;
+    let mut i = lo;
+    while i < hi {
+        if s_start[i] <= q_end && q_start <= s_end[i] {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[test]
+fn test_opt_smoke() {
+    let starts = [0u64, 10, 10, 50];
+    let ends = [100u64, 40, 40, 80];
+    let lens = [100u64, 30, 30, 30];
+    let mut pmax = [0u64; 4];
+    build_prefix_max_end(&ends, &mut pmax);
+    assert_eq!(
+        smaller_containing_scope_opt(&starts, &ends, &lens, &pmax, 15, 25),
+        refactoring_base::smaller_containing_scope_base(&starts, &ends, &lens, 15, 25)
+    );
+    assert_eq!(
+        smaller_containing_scope_opt(&starts, &ends, &lens, &pmax, 55, 65),
+        refactoring_base::smaller_containing_scope_base(&starts, &ends, &lens, 55, 65)
+    );
+    assert_eq!(
+        smaller_containing_scope_opt(&starts, &ends, &lens, &pmax, 200, 210),
+        refactoring_base::smaller_containing_scope_base(&starts, &ends, &lens, 200, 210)
+    );
+    assert_eq!(
+        scopes_overlap_count_opt(&starts, &ends, &pmax, 15, 25),
+        refactoring_base::scopes_overlap_count_base(&starts, &ends, 15, 25)
+    );
+    assert_eq!(
+        scopes_overlap_count_opt(&starts, &ends, &pmax, 45, 55),
+        refactoring_base::scopes_overlap_count_base(&starts, &ends, 45, 55)
+    );
+}
+

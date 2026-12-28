@@ -1,0 +1,283 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.refactoring_base.specs use
+    contains_interval, count_overlaps_range, overlaps_interval, scan_smaller_range
+from Rattle.refactoring_opt.crate.needs use
+    build_prefix_max_end-loop-i-preserved-goal, lower_bound-loop-lo-preserved-goal,
+    scopes_overlap_count_opt-loop-i-preserved-goal, scopes_overlap_count_opt-returns-clause-exact-goal,
+    scopes_overlap_count_opt-returns-then-lo-hi-clause-exact-goal,
+    smaller_containing_scope_opt-loop-i-preserved-goal,
+    smaller_containing_scope_opt-returns-clause-exact-goal,
+    smaller_containing_scope_opt-returns-then-lo-hi-clause-exact-goal,
+    upper_bound-loop-lo-preserved-goal
+from RattleGenerated.Prelude use Bool, List, Some, false, inl, inr, length, refl, ◌≡◌, ◌⊎◌
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, lengths, set
+from std.Path use ap, sym, ◌∙◌
+
+-- Prefix of false predicates yields sentinel `n` for `scan_smaller_range`.
+pub scan_smaller_all_false :
+    (starts ends lens : List ℕ) (n qs qe m : ℕ)
+    → ((j : ℕ) → j < m → contains_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → scan_smaller_range starts ends lens n qs qe 0 m ≡ n
+scan_smaller_all_false _ _ _ _ _ _ zero _ = refl
+scan_smaller_all_false starts ends lens n qs qe (suc k) all_f =
+    let ih = scan_smaller_all_false starts ends lens n qs qe k (λ j lt. all_f j omega) in
+    let fk = all_f k omega in
+    grind only (ih, fk)
+
+-- Skipping a false prefix `[0, lo)` leaves `scan_smaller_range` unchanged.
+pub scan_smaller_skip_prefix :
+    (starts ends lens : List ℕ) (n qs qe lo c : ℕ)
+    → ((j : ℕ) → j < lo → contains_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → scan_smaller_range starts ends lens n qs qe 0 (lo + c)
+      ≡ scan_smaller_range starts ends lens n qs qe lo c
+scan_smaller_skip_prefix starts ends lens n qs qe lo zero all_f =
+    let eq0 : lo + 0 ≡ lo = omega in
+    grind only (eq0, scan_smaller_all_false starts ends lens n qs qe lo all_f)
+scan_smaller_skip_prefix starts ends lens n qs qe lo (suc c) all_f =
+    let eqs : lo + suc c ≡ suc (lo + c) = omega in
+    let ih = scan_smaller_skip_prefix starts ends lens n qs qe lo c all_f in
+    grind only (eqs, ih)
+
+-- Skipping a false suffix `[hi, hi + d)` leaves `scan_smaller_range` unchanged.
+pub scan_smaller_skip_suffix :
+    (starts ends lens : List ℕ) (n qs qe hi d : ℕ)
+    → ((j : ℕ) → hi ≤ j → j < hi + d → contains_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → scan_smaller_range starts ends lens n qs qe 0 (hi + d)
+      ≡ scan_smaller_range starts ends lens n qs qe 0 hi
+scan_smaller_skip_suffix _ _ _ _ _ _ hi zero _ =
+    let eq0 : hi + 0 ≡ hi = omega in
+    grind only (eq0)
+scan_smaller_skip_suffix starts ends lens n qs qe hi (suc d) all_f =
+    let eqs : hi + suc d ≡ suc (hi + d) = omega in
+    let ih = scan_smaller_skip_suffix starts ends lens n qs qe hi d (λ j ge lt. all_f j ge omega) in
+    let fd = all_f (hi + d) omega omega in
+    grind only (eqs, ih, fd)
+
+-- Prefix of false predicates yields `0` for `count_overlaps_range`.
+pub count_overlaps_all_false :
+    (starts ends : List ℕ) (qs qe m : ℕ)
+    → ((j : ℕ) → j < m → overlaps_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → count_overlaps_range starts ends qs qe 0 m ≡ 0
+count_overlaps_all_false _ _ _ _ zero _ = refl
+count_overlaps_all_false starts ends qs qe (suc k) all_f =
+    let ih = count_overlaps_all_false starts ends qs qe k (λ j lt. all_f j omega) in
+    let fk = all_f k omega in
+    grind only (ih, fk)
+
+-- Skipping a false prefix `[0, lo)` leaves `count_overlaps_range` unchanged.
+pub count_overlaps_skip_prefix :
+    (starts ends : List ℕ) (qs qe lo c : ℕ)
+    → ((j : ℕ) → j < lo → overlaps_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → count_overlaps_range starts ends qs qe 0 (lo + c)
+      ≡ count_overlaps_range starts ends qs qe lo c
+count_overlaps_skip_prefix starts ends qs qe lo zero all_f =
+    let eq0 : lo + 0 ≡ lo = omega in
+    grind only (eq0, count_overlaps_all_false starts ends qs qe lo all_f)
+count_overlaps_skip_prefix starts ends qs qe lo (suc c) all_f =
+    let eqs : lo + suc c ≡ suc (lo + c) = omega in
+    let ih = count_overlaps_skip_prefix starts ends qs qe lo c all_f in
+    grind only (eqs, ih)
+
+-- Skipping a false suffix `[hi, hi + d)` leaves `count_overlaps_range` unchanged.
+pub count_overlaps_skip_suffix :
+    (starts ends : List ℕ) (qs qe hi d : ℕ)
+    → ((j : ℕ) → hi ≤ j → j < hi + d → overlaps_interval (get_or starts j 0) (get_or ends j 0) qs qe ≡ false)
+    → count_overlaps_range starts ends qs qe 0 (hi + d)
+      ≡ count_overlaps_range starts ends qs qe 0 hi
+count_overlaps_skip_suffix _ _ _ _ hi zero _ =
+    let eq0 : hi + 0 ≡ hi = omega in
+    grind only (eq0)
+count_overlaps_skip_suffix starts ends qs qe hi (suc d) all_f =
+    let eqs : hi + suc d ≡ suc (hi + d) = omega in
+    let ih = count_overlaps_skip_suffix starts ends qs qe hi d (λ j ge lt. all_f j ge omega) in
+    let fd = all_f (hi + d) omega omega in
+    grind only (eqs, ih, fd)
+
+pub ruleset default_tactic = (with_elements)
+
+pub build_prefix_max_end-loop-i-preserved {𝓁} : build_prefix_max_end-loop-i-preserved-goal {𝓁}
+build_prefix_max_end-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let cur_ge : known.loop-i.cur ≤ known.if-v-cur.cur =
+        elim known.if-v-cur.branch
+        [ inl way ↦ grind only (way.if-v-cur.is, way.cur-is)
+        | inr way ↦ grind only (way.if-v-cur.is, way.cur-is) ] in
+    let v_le : known.element-s_end-2.value ≤ known.if-v-cur.cur =
+        elim known.if-v-cur.branch
+        [ inl way ↦ grind only (way.if-v-cur.is, way.cur-is)
+        | inr way ↦ grind only (way.if-v-cur.is, way.cur-is) ] in
+    let len_pm : length known.loop-i.prefix_max_end ≡ length known.args.s_end.now = inv.2 in
+    let i_lt : known.loop-i.i < length known.loop-i.prefix_max_end = omega in
+    let p_dom : (k : ℕ) → k < known.i.result → get_or known.args.s_end.now k 0 ≤ get_or (set known.loop-i.prefix_max_end known.loop-i.i known.if-v-cur.cur) k 0 =
+        λ k lt.
+        let cs : (k < known.loop-i.i) ⊎ (k ≡ known.loop-i.i) = omega in
+        elim cs
+        [ inl lt_i ↦ grind only (elements, lt_i, i_lt, inv.4 k lt_i)
+        | inr eq_i ↦ grind only (elements, get_elem?-eq-get_or, eq_i, i_lt, len_pm, known.element-s_end-2.is, v_le) ] in
+    let p_mono : (a b : ℕ) → a < b → b < known.i.result → get_or (set known.loop-i.prefix_max_end known.loop-i.i known.if-v-cur.cur) a 0 ≤ get_or (set known.loop-i.prefix_max_end known.loop-i.i known.if-v-cur.cur) b 0 =
+        λ a b ab b_lt.
+        let cs : (b < known.loop-i.i) ⊎ (b ≡ known.loop-i.i) = omega in
+        elim cs
+        [ inl lt_i ↦ grind only (elements, ab, lt_i, i_lt, inv.5 a b ab lt_i)
+        | inr eq_i ↦
+            let cs_a : (a < known.loop-i.i - 1) ⊎ (a ≡ known.loop-i.i - 1) = omega in
+            elim cs_a
+            [ inl a_lt ↦
+                let le_prev = inv.5 a (known.loop-i.i - 1) a_lt omega in
+                grind only (elements, eq_i, a_lt, i_lt, le_prev, inv.3, cur_ge)
+            | inr a_eq ↦ grind only (elements, eq_i, a_eq, i_lt, inv.3, cur_ge) ] ] in
+    let p_len : length (set known.loop-i.prefix_max_end known.loop-i.i known.if-v-cur.cur) ≡ length known.args.s_end.now =
+        grind only (lengths, len_pm) in
+    let prev_idx : known.i.result - 1 ≡ known.loop-i.i = omega in
+    let p_cur : known.if-v-cur.cur ≡ get_or (set known.loop-i.prefix_max_end known.loop-i.i known.if-v-cur.cur) (known.i.result - 1) 0 =
+        grind only (elements, prev_idx, i_lt) in
+    (omega, omega, p_len, p_cur, p_dom, p_mono)
+
+pub lower_bound-loop-lo-preserved {𝓁} : lower_bound-loop-lo-preserved-goal {𝓁}
+lower_bound-loop-lo-preserved known =
+    let inv = known.loop-lo.invariant in
+    elim known.if-xs-target.branch
+    [ inl way ↦
+        let p_below : (j : ℕ) → j < known.if-xs-target.lo → get_or known.args.xs.now j 0 < known.args.target =
+            λ j lt.
+            let cs : (j < known.mid.result) ⊎ (j ≡ known.mid.result) = omega in
+            elim cs
+            [ inl lt_m ↦
+                let mono = known.requires.sorted j known.mid.result lt_m omega in
+                grind (with_elements, mono, known.element-xs.is, way.if-xs-target.is)
+            | inr eq_m ↦ grind (with_elements, eq_m, known.element-xs.is, way.if-xs-target.is) ] in
+        (omega, omega, p_below, λ j ge lt. inv.3 j omega lt)
+    | inr way ↦
+        let p_above : (j : ℕ) → known.if-xs-target.hi ≤ j → j < length known.args.xs.now → known.args.target ≤ get_or known.args.xs.now j 0 =
+            λ j ge lt.
+            let cs : (known.mid.result < j) ⊎ (j ≡ known.mid.result) = omega in
+            elim cs
+            [ inl gt_m ↦
+                let mono = known.requires.sorted known.mid.result j gt_m lt in
+                grind (with_elements, mono, known.element-xs.is, way.if-xs-target.is)
+            | inr eq_m ↦ grind (with_elements, eq_m, known.element-xs.is, way.if-xs-target.is) ] in
+        (omega, omega, λ j lt. inv.2 j omega, p_above) ]
+
+pub upper_bound-loop-lo-preserved {𝓁} : upper_bound-loop-lo-preserved-goal {𝓁}
+upper_bound-loop-lo-preserved known =
+    let inv = known.loop-lo.invariant in
+    elim known.if-xs-target.branch
+    [ inl way ↦
+        let p_below : (j : ℕ) → j < known.if-xs-target.lo → get_or known.args.xs.now j 0 ≤ known.args.target =
+            λ j lt.
+            let cs : (j < known.mid.result) ⊎ (j ≡ known.mid.result) = omega in
+            elim cs
+            [ inl lt_m ↦
+                let mono = known.requires.sorted j known.mid.result lt_m omega in
+                grind (with_elements, mono, known.element-xs.is, way.if-xs-target.is)
+            | inr eq_m ↦ grind (with_elements, eq_m, known.element-xs.is, way.if-xs-target.is) ] in
+        (omega, omega, p_below, λ j ge lt. inv.3 j omega lt)
+    | inr way ↦
+        let p_above : (j : ℕ) → known.if-xs-target.hi ≤ j → j < length known.args.xs.now → known.args.target < get_or known.args.xs.now j 0 =
+            λ j ge lt.
+            let cs : (known.mid.result < j) ⊎ (j ≡ known.mid.result) = omega in
+            elim cs
+            [ inl gt_m ↦
+                let mono = known.requires.sorted known.mid.result j gt_m lt in
+                grind (with_elements, mono, known.element-xs.is, way.if-xs-target.is)
+            | inr eq_m ↦ grind (with_elements, eq_m, known.element-xs.is, way.if-xs-target.is) ] in
+        (omega, omega, λ j lt. inv.2 j omega, p_above) ]
+
+pub smaller_containing_scope_opt-returns-then-lo-hi-clause-exact {𝓁} : smaller_containing_scope_opt-returns-then-lo-hi-clause-exact-goal {𝓁}
+smaller_containing_scope_opt-returns-then-lo-hi-clause-exact known =
+    let all_f : (j : ℕ) → j < length known.args.s_start.now → contains_interval (get_or known.args.s_start.now j 0) (get_or known.args.s_end.now j 0) known.args.q_start known.args.q_end ≡ false =
+        λ j lt.
+        let cs : (j < known.lower_bound-lo.result) ⊎ (known.upper_bound-hi.result ≤ j) = omega in
+        elim cs
+        [ inl lt_lo ↦
+            let pm_lt = known.lower_bound-lo.ensures.below j lt_lo in
+            let end_le = known.requires.pmax.1 j omega in
+            grind only (pm_lt, end_le)
+        | inr ge_hi ↦
+            let st_gt = known.upper_bound-hi.ensures.above j ge_hi lt in
+            grind only (st_gt) ] in
+    let eq_all = scan_smaller_all_false known.args.s_start.now known.args.s_end.now known.args.s_len.now (length known.args.s_start.now) known.args.q_start known.args.q_end (length known.args.s_start.now) all_f in
+    grind only (eq_all, known.len-n.ensures.value)
+
+pub smaller_containing_scope_opt-loop-i-preserved {𝓁} : smaller_containing_scope_opt-loop-i-preserved-goal {𝓁}
+smaller_containing_scope_opt-loop-i-preserved known =
+    let step : known.i.result - known.lower_bound-lo.result ≡ suc (known.loop-i.i - known.lower_bound-lo.result) = omega in
+    let idx_eq : known.lower_bound-lo.result + (known.loop-i.i - known.lower_bound-lo.result) ≡ known.loop-i.i = omega in
+    let eq_scan : known.after-if-s_start-q_start.best ≡ scan_smaller_range known.args.s_start.now known.args.s_end.now known.args.s_len.now (length known.args.s_start.now) known.args.q_start known.args.q_end known.lower_bound-lo.result (known.i.result - known.lower_bound-lo.result) =
+        elim known.after-if-s_start-q_start.branch
+        [ inl way ↦
+            elim way.if-best-n.branch
+            [ inl b1 ↦ grind (with_elements, step, idx_eq, b1.if-best-n.is, b1.best-is, way.best-is)
+            | inr b2 ↦
+                elim b2.if-s_len-s_len.branch
+                [ inl c1 ↦ grind (with_elements, step, idx_eq, b2.if-best-n.is, b2.element-s_len.is, b2.element-s_len-2.is, c1.if-s_len-s_len.is, c1.best-is, b2.best-is, way.best-is)
+                | inr c2 ↦ grind (with_elements, step, idx_eq, b2.if-best-n.is, b2.element-s_len.is, b2.element-s_len-2.is, c2.if-s_len-s_len.is, c2.best-is, b2.best-is, way.best-is) ] ]
+        | inr way ↦
+            elim way.not-then-s_start-q_start.branch
+            [ inl n1 ↦ grind (with_elements, step, idx_eq, n1.if-s_start-q_start.is, way.best-is)
+            | inr n2 ↦ grind (with_elements, step, idx_eq, n2.if-s_start-q_start.is, n2.element-s_end.is, n2.if-q_end-s_end.is, way.best-is) ] ] in
+    (omega, omega, grind (with_elements), eq_scan)
+
+pub smaller_containing_scope_opt-returns-clause-exact {𝓁} : smaller_containing_scope_opt-returns-clause-exact-goal {𝓁}
+smaller_containing_scope_opt-returns-clause-exact known =
+    let lo = known.lower_bound-lo.result in
+    let hi = known.upper_bound-hi.result in
+    let n = length known.args.s_start.now in
+    let f_lo : (j : ℕ) → j < lo → contains_interval (get_or known.args.s_start.now j 0) (get_or known.args.s_end.now j 0) known.args.q_start known.args.q_end ≡ false =
+        λ j lt.
+        let pm_lt = known.lower_bound-lo.ensures.below j lt in
+        let end_le = known.requires.pmax.1 j omega in
+        grind only (pm_lt, end_le) in
+    let f_hi : (j : ℕ) → hi ≤ j → j < hi + (n - hi) → contains_interval (get_or known.args.s_start.now j 0) (get_or known.args.s_end.now j 0) known.args.q_start known.args.q_end ≡ false =
+        λ j ge lt.
+        let st_gt = known.upper_bound-hi.ensures.above j ge omega in
+        grind only (st_gt) in
+    let eq_suf = scan_smaller_skip_suffix known.args.s_start.now known.args.s_end.now known.args.s_len.now n known.args.q_start known.args.q_end hi (n - hi) f_hi in
+    let eq_pre = scan_smaller_skip_prefix known.args.s_start.now known.args.s_end.now known.args.s_len.now n known.args.q_start known.args.q_end lo (hi - lo) f_lo in
+    let eq_n : hi + (n - hi) ≡ n = omega in
+    let eq_hi : lo + (hi - lo) ≡ hi = omega in
+    let eq_i : known.loop-i.i ≡ hi = omega in
+    grind only (known.loop-i.invariant, eq_suf, eq_pre, eq_n, eq_hi, eq_i)
+
+pub scopes_overlap_count_opt-returns-then-lo-hi-clause-exact {𝓁} : scopes_overlap_count_opt-returns-then-lo-hi-clause-exact-goal {𝓁}
+scopes_overlap_count_opt-returns-then-lo-hi-clause-exact known =
+    let all_f : (j : ℕ) → j < length known.args.s_start.now → overlaps_interval (get_or known.args.s_start.now j 0) (get_or known.args.s_end.now j 0) known.args.q_start known.args.q_end ≡ false =
+        λ j lt.
+        let cs : (j < known.scopes_overlap_window_opt-lo.result.0) ⊎ (known.scopes_overlap_window_opt-lo.result.1 ≤ j) = omega in
+        elim cs
+        [ inl lt_lo ↦ known.scopes_overlap_window_opt-lo.ensures.skip_lo j lt_lo
+        | inr ge_hi ↦ known.scopes_overlap_window_opt-lo.ensures.skip_hi j ge_hi lt ] in
+    let eq_all = count_overlaps_all_false known.args.s_start.now known.args.s_end.now known.args.q_start known.args.q_end (length known.args.s_start.now) all_f in
+    sym eq_all
+
+pub scopes_overlap_count_opt-loop-i-preserved {𝓁} : scopes_overlap_count_opt-loop-i-preserved-goal {𝓁}
+scopes_overlap_count_opt-loop-i-preserved known =
+    let step : known.i.result - known.scopes_overlap_window_opt-lo.result.0 ≡ suc (known.loop-i.i - known.scopes_overlap_window_opt-lo.result.0) = omega in
+    let idx_eq : known.scopes_overlap_window_opt-lo.result.0 + (known.loop-i.i - known.scopes_overlap_window_opt-lo.result.0) ≡ known.loop-i.i = omega in
+    let eq_cnt : known.after-if-s_start-q_end.count ≡ count_overlaps_range known.args.s_start.now known.args.s_end.now known.args.q_start known.args.q_end known.scopes_overlap_window_opt-lo.result.0 (known.i.result - known.scopes_overlap_window_opt-lo.result.0) =
+        elim known.after-if-s_start-q_end.branch
+        [ inl way ↦ grind (with_elements, step, idx_eq, way.if-s_start-q_end.is, way.element-s_end.is, way.if-q_start-s_end.is, way.count.is, way.count-is)
+        | inr way ↦
+            elim way.not-then-s_start-q_end.branch
+            [ inl n1 ↦ grind (with_elements, step, idx_eq, n1.if-s_start-q_end.is, way.count-is)
+            | inr n2 ↦ grind (with_elements, step, idx_eq, n2.if-s_start-q_end.is, n2.element-s_end.is, n2.if-q_start-s_end.is, way.count-is) ] ] in
+    (omega, omega, grind (with_elements), eq_cnt)
+
+pub scopes_overlap_count_opt-returns-clause-exact {𝓁} : scopes_overlap_count_opt-returns-clause-exact-goal {𝓁}
+scopes_overlap_count_opt-returns-clause-exact known =
+    let lo = known.scopes_overlap_window_opt-lo.result.0 in
+    let hi = known.scopes_overlap_window_opt-lo.result.1 in
+    let n = length known.args.s_start.now in
+    let f_lo = known.scopes_overlap_window_opt-lo.ensures.skip_lo in
+    let f_hi : (j : ℕ) → hi ≤ j → j < hi + (n - hi) → overlaps_interval (get_or known.args.s_start.now j 0) (get_or known.args.s_end.now j 0) known.args.q_start known.args.q_end ≡ false =
+        λ j ge lt. known.scopes_overlap_window_opt-lo.ensures.skip_hi j ge omega in
+    let eq_suf = count_overlaps_skip_suffix known.args.s_start.now known.args.s_end.now known.args.q_start known.args.q_end hi (n - hi) f_hi in
+    let eq_pre = count_overlaps_skip_prefix known.args.s_start.now known.args.s_end.now known.args.q_start known.args.q_end lo (hi - lo) f_lo in
+    let eq_n : hi + (n - hi) ≡ n = omega in
+    let eq_hi : lo + (hi - lo) ≡ hi = omega in
+    let eq_i : known.loop-i.i ≡ hi = omega in
+    grind only (known.loop-i.invariant, eq_suf, eq_pre, eq_n, eq_hi, eq_i)
