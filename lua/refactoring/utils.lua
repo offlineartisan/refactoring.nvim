@@ -132,47 +132,194 @@ end)
 
 -- TODO: maybe move all scope/reference related functions into a diferent file
 
+---@class refactor.ScopeIndex
+---@field buf integer
+---@field n integer
+---@field n_scopes integer
+---@field has_multi_node boolean
+---@field start_pos vim.Pos[]
+---@field pmax_end vim.Pos[]
+---@field scope_range vim.Range[]
+---@field byte_len integer[]
+---@field scope refactor.Scope[]
+---@field scope_idx integer[]
+---@field node_idx integer[]
+---@field sort_row {[refactor.Scope]: integer}
+---@field sort_col {[refactor.Scope]: integer}
+---@field sort_col_plus_bytes {[refactor.Scope]: integer}
+
+---@type {[refactor.Scope[]]: refactor.ScopeIndex}
+local scope_index_cache = setmetatable({}, { __mode = "k" })
+
 ---@param buf integer
 ---@param scopes refactor.Scope[]
+---@return refactor.ScopeIndex
+local function get_scope_index(buf, scopes)
+  local n_scopes = #scopes
+  local cached = scope_index_cache[scopes]
+  if cached and cached.buf == buf and cached.n_scopes == n_scopes then return cached end
+
+  local raw = {}
+  local sort_row = {}
+  local sort_col = {}
+  local sort_col_plus_bytes = {}
+  local has_multi_node = false
+  local count = 0
+
+  for scope_idx = 1, n_scopes do
+    local si = scopes[scope_idx]
+    local nodes = si.scope
+    if nodes and #nodes > 0 then
+      if #nodes > 1 then has_multi_node = true end
+      local sr, sc, sb = nodes[1]:start()
+      sort_row[si] = sr
+      sort_col[si] = sc
+      sort_col_plus_bytes[si] = sc + sb
+
+      for node_idx = 1, #nodes do
+        local s = nodes[node_idx]
+        local srow, scol, erow, ecol = s:range()
+        local sp = pos(buf, srow, scol)
+        local ep = pos(buf, erow, ecol)
+        count = count + 1
+        raw[count] = {
+          scope = si,
+          scope_idx = scope_idx,
+          node_idx = node_idx,
+          start_pos = sp,
+          end_pos = ep,
+          scope_range = range(sp, ep),
+          byte_len = s:byte_length(),
+        }
+      end
+    end
+  end
+
+  table.sort(raw, function(a, b)
+    if a.start_pos ~= b.start_pos then return a.start_pos < b.start_pos end
+    if a.scope_idx ~= b.scope_idx then return a.scope_idx < b.scope_idx end
+    return a.node_idx < b.node_idx
+  end)
+
+  local start_pos = {}
+  local pmax_end = {}
+  local scope_range = {}
+  local byte_len = {}
+  local scope = {}
+  local scope_idx = {}
+  local node_idx = {}
+
+  local max_end ---@type vim.Pos|nil
+  for i = 1, count do
+    local e = raw[i]
+    start_pos[i] = e.start_pos
+    scope_range[i] = e.scope_range
+    byte_len[i] = e.byte_len
+    scope[i] = e.scope
+    scope_idx[i] = e.scope_idx
+    node_idx[i] = e.node_idx
+
+    if not max_end or e.end_pos > max_end then max_end = e.end_pos end
+    pmax_end[i] = max_end
+  end
+
+  ---@type refactor.ScopeIndex
+  local index = {
+    buf = buf,
+    n = count,
+    n_scopes = n_scopes,
+    has_multi_node = has_multi_node,
+    start_pos = start_pos,
+    pmax_end = pmax_end,
+    scope_range = scope_range,
+    byte_len = byte_len,
+    scope = scope,
+    scope_idx = scope_idx,
+    node_idx = node_idx,
+    sort_row = sort_row,
+    sort_col = sort_col,
+    sort_col_plus_bytes = sort_col_plus_bytes,
+  }
+  scope_index_cache[scopes] = index
+  return index
+end
+
+---@param buf integer
+---@param index refactor.ScopeIndex
 ---@param inner_range vim.Range
 ---@return refactor.Scope|nil
-local function smaller_containing_scope(buf, scopes, inner_range)
-  ---@type {si: refactor.Scope, s: TSNode}|nil
-  local declaration_scope = iter(scopes)
-    :map(
-      ---@param si refactor.Scope
-      function(si)
-        ---@type TSNode|nil
-        local scope = iter(si.scope):find(
-          ---@param s TSNode
-          function(s)
-            local scope_range = range(buf, s:range())
-            return scope_range:has(inner_range)
-          end
-        )
-        return si, scope
-      end
-    )
-    :filter(
-      ---@param s TSNode|nil
-      function(_, s)
-        return s ~= nil
-      end
-    )
-    :fold(
-      nil,
-      ---@param acc nil|{si: refactor.Scope, s: TSNode}
-      ---@param si refactor.Scope
-      ---@param s TSNode
-      function(acc, si, s)
-        if not acc then return { si = si, s = s } end
-        if s:byte_length() < acc.s:byte_length() then return { si = si, s = s } end
-        return acc
-      end
-    )
-  if not declaration_scope then return end
+local function smaller_containing_scope_indexed(buf, index, inner_range)
+  local n = index.n
+  if n == 0 then return nil end
 
-  return declaration_scope.si
+  local inner_start = pos(buf, inner_range.start_row, inner_range.start_col)
+  local inner_end = pos(buf, inner_range.end_row, inner_range.end_col)
+  local lo = vim.list.bisect(index.pmax_end, inner_end)
+  local hi = vim.list.bisect(index.start_pos, inner_start, { bound = "upper" })
+  if lo >= hi then return nil end
+
+  local scope_range = index.scope_range
+  local byte_len = index.byte_len
+  local scope = index.scope
+  local scope_idx = index.scope_idx
+
+  if not index.has_multi_node then
+    local best_scope = nil
+    local best_len = nil
+    local best_idx = nil
+    for i = lo, hi - 1 do
+      if scope_range[i]:has(inner_range) then
+        local len = byte_len[i]
+        local idx = scope_idx[i]
+        if not best_scope or len < best_len or (len == best_len and idx < best_idx) then
+          best_scope = scope[i]
+          best_len = len
+          best_idx = idx
+        end
+      end
+    end
+    return best_scope
+  end
+
+  local node_idx = index.node_idx
+  local matched_node_idx = {}
+  local matched_len = {}
+  local matched_scopes = {}
+  local matched_scope_idx = {}
+  local matched_count = 0
+
+  for i = lo, hi - 1 do
+    if scope_range[i]:has(inner_range) then
+      local si = scope[i]
+      local nidx = node_idx[i]
+      local prev_nidx = matched_node_idx[si]
+      if not prev_nidx then
+        matched_count = matched_count + 1
+        matched_scopes[matched_count] = si
+        matched_scope_idx[matched_count] = scope_idx[i]
+        matched_node_idx[si] = nidx
+        matched_len[si] = byte_len[i]
+      elseif nidx < prev_nidx then
+        matched_node_idx[si] = nidx
+        matched_len[si] = byte_len[i]
+      end
+    end
+  end
+
+  local best_scope = nil
+  local best_len = nil
+  local best_idx = nil
+  for i = 1, matched_count do
+    local si = matched_scopes[i]
+    local len = matched_len[si]
+    local idx = matched_scope_idx[i]
+    if not best_scope or len < best_len or (len == best_len and idx < best_idx) then
+      best_scope = si
+      best_len = len
+      best_idx = idx
+    end
+  end
+  return best_scope
 end
 
 ---@alias refactor.declarations_by_scope {[refactor.Scope]: {[string]: refactor.Reference[]}}
@@ -182,29 +329,30 @@ end
 ---@param buf integer
 ---@return refactor.declarations_by_scope
 function M.get_declarations_by_scope(references, scopes, buf)
-  local declarations_by_scope = iter(references)
-    :filter(
-      ---@param r refactor.Reference
-      function(r)
-        return r.declaration
-      end
-    )
-    :fold(
-      {},
-      ---@param acc refactor.declarations_by_scope
-      ---@param d refactor.Reference
-      function(acc, d)
-        local d_range = range(buf, d.identifier:range())
-        local scope = smaller_containing_scope(buf, scopes, d_range)
-        local identifier = ts.get_node_text(d.identifier, buf)
-        assert(scope)
-        acc[scope] = acc[scope] or {}
-        acc[scope][identifier] = acc[scope][identifier] or {}
-        table.insert(acc[scope][identifier], d)
+  local index = get_scope_index(buf, scopes)
+  ---@type refactor.declarations_by_scope
+  local declarations_by_scope = {}
 
-        return acc
+  for i = 1, #references do
+    local d = references[i]
+    if d.declaration then
+      local d_range = range(buf, d.identifier:range())
+      local scope = smaller_containing_scope_indexed(buf, index, d_range)
+      local identifier = ts.get_node_text(d.identifier, buf)
+      assert(scope)
+      local scope_declarations = declarations_by_scope[scope]
+      if not scope_declarations then
+        scope_declarations = {}
+        declarations_by_scope[scope] = scope_declarations
       end
-    )
+      local identifier_declarations = scope_declarations[identifier]
+      if not identifier_declarations then
+        identifier_declarations = {}
+        scope_declarations[identifier] = identifier_declarations
+      end
+      table.insert(identifier_declarations, d)
+    end
+  end
 
   return declarations_by_scope
 end
@@ -215,18 +363,59 @@ end
 ---@param buf integer
 ---@return refactor.Scope|nil
 function M.get_declaration_scope(declarations_by_scope, all_scopes, reference, buf)
-  local reference_range = range(buf, reference.identifier:range())
-  local scopes_for_reference = M.scopes_for_range(buf, all_scopes, reference_range)
-  table.sort(scopes_for_reference, function(a, b)
-    local a_row, a_col, a_bytes = a.scope[1]:start()
-    local b_row, b_col, b_bytes = b.scope[1]:start()
-    if a_row ~= b_row then return a_row > b_row end
+  local index = get_scope_index(buf, all_scopes)
+  if index.n == 0 then return nil end
 
-    return (a_col > b_col or a_col + a_bytes > b_col + b_bytes)
-  end)
+  local reference_range = range(buf, reference.identifier:range())
+  local reference_start = pos(buf, reference_range.start_row, reference_range.start_col)
+  local reference_end = pos(buf, reference_range.end_row, reference_range.end_col)
+  local lo_pos, hi_pos = reference_start, reference_end
+  if reference_end < reference_start then lo_pos, hi_pos = reference_end, reference_start end
+
+  local lo = vim.list.bisect(index.pmax_end, lo_pos)
+  local hi = vim.list.bisect(index.start_pos, hi_pos, { bound = "upper" })
+  if lo >= hi then return nil end
 
   local identifier = ts.get_node_text(reference.identifier, buf)
-  local reference_start = pos(buf, reference_range.start_row, reference_range.start_col)
+  local scope_range = index.scope_range
+  local scope = index.scope
+  local has_multi_node = index.has_multi_node
+  local seen = has_multi_node and {} or nil
+  local scopes_for_reference = nil
+  local match_count = 0
+
+  for i = lo, hi - 1 do
+    local si = scope[i]
+    local scope_declarations = declarations_by_scope[si]
+    if scope_declarations and scope_declarations[identifier] and (not seen or not seen[si]) then
+      local sr = scope_range[i]
+      if sr:has(reference_start) or sr:has(reference_end) or reference_range:has(sr) then
+        if seen then seen[si] = true end
+        match_count = match_count + 1
+        if not scopes_for_reference then
+          scopes_for_reference = { si }
+        else
+          scopes_for_reference[match_count] = si
+        end
+      end
+    end
+  end
+
+  if not scopes_for_reference then return nil end
+
+  if match_count > 1 then
+    local sort_row = index.sort_row
+    local sort_col = index.sort_col
+    local sort_col_plus_bytes = index.sort_col_plus_bytes
+    table.sort(scopes_for_reference, function(a, b)
+      local a_row = sort_row[a]
+      local b_row = sort_row[b]
+      if a_row ~= b_row then return a_row > b_row end
+
+      return (sort_col[a] > sort_col[b] or sort_col_plus_bytes[a] > sort_col_plus_bytes[b])
+    end)
+  end
+
   return iter(scopes_for_reference):find(
     ---@param si refactor.Scope
     function(si)
@@ -282,24 +471,44 @@ end
 ---@param reference_range vim.Range
 ---@return refactor.Scope[]
 function M.scopes_for_range(buf, all_scopes, reference_range)
+  local index = get_scope_index(buf, all_scopes)
+  if index.n == 0 then return {} end
+
   local reference_start = pos(buf, reference_range.start_row, reference_range.start_col)
   local reference_end = pos(buf, reference_range.end_row, reference_range.end_col)
-  return iter(all_scopes)
-    :filter(
-      ---@param si refactor.Scope
-      function(si)
-        return iter(si.scope):any(
-          ---@param s TSNode
-          function(s)
-            local scope_range = range(buf, s:range())
-            return scope_range:has(reference_start)
-              or scope_range:has(reference_end)
-              or reference_range:has(scope_range)
-          end
-        )
+  local lo_pos, hi_pos = reference_start, reference_end
+  if reference_end < reference_start then lo_pos, hi_pos = reference_end, reference_start end
+
+  local lo = vim.list.bisect(index.pmax_end, lo_pos)
+  local hi = vim.list.bisect(index.start_pos, hi_pos, { bound = "upper" })
+  if lo >= hi then return {} end
+
+  local scope_range = index.scope_range
+  local scope = index.scope
+  local scope_idx = index.scope_idx
+  local has_multi_node = index.has_multi_node
+  local seen = has_multi_node and {} or nil
+  local matched_indices = {}
+  local count = 0
+
+  for i = lo, hi - 1 do
+    local si = scope[i]
+    if not seen or not seen[si] then
+      local sr = scope_range[i]
+      if sr:has(reference_start) or sr:has(reference_end) or reference_range:has(sr) then
+        if seen then seen[si] = true end
+        count = count + 1
+        matched_indices[count] = scope_idx[i]
       end
-    )
-    :totable()
+    end
+  end
+
+  if count > 1 then table.sort(matched_indices) end
+  local result = {}
+  for i = 1, count do
+    result[i] = all_scopes[matched_indices[i]]
+  end
+  return result
 end
 
 ---@param buf integer
